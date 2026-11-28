@@ -46,16 +46,18 @@ class SecureSocketEntry:
         headers = scope.get('headers', [])
         origins = [v for k, v in headers if k.lower() == b'origin']
         hosts = [v for k, v in headers if k.lower() == b'host']
+        native = [v for k, v in headers if k.lower() == b'x-skillsense-transport']
+        native_admission = (not origins and native == [b'android'] and
+                            re.fullmatch(r'/ws/(?:analysis/[0-9a-f-]{36}/(?:observe/)?|monitor/[0-9a-f-]{36}/(?:camera|viewer)/)', scope.get('path', '')) is not None)
         allowed = False
         try:
-            if len(origins) == len(hosts) == 1:
-                origin = origin_key(origins[0].decode('ascii'))
+            if len(hosts) == 1 and (len(origins) == 1 and not native or native_admission):
                 host = urlsplit('//' + hosts[0].decode('ascii'))
                 # Only a hostname/optional port, not userinfo or a URL path.
                 host_valid = (host.hostname and not host.username and not host.password and not host.path
                               and not host.query and not host.fragment and host.port != 0)
-                allowed = (origin is not None and host_valid and validate_host(host.hostname, settings.ALLOWED_HOSTS)
-                           and video_origin_allowed(origins[0].decode('ascii')))
+                allowed = (host_valid and validate_host(host.hostname, settings.ALLOWED_HOSTS)
+                           and (native_admission or video_origin_allowed(origins[0].decode('ascii'))))
         except (ValueError, UnicodeDecodeError):
             pass
         query = scope.get('query_string', b'')
@@ -72,4 +74,7 @@ class SecureSocketEntry:
         clean['subprotocols'] = []
         clean['headers'] = [(k, v) for k, v in headers if k.lower() in (b'host', b'origin')]
         clean['interview_analysis_ticket'] = ticket[1].decode('ascii')
+        # A marker is not authentication; redemption requires a matching
+        # authenticated, scoped, single-use database ticket.
+        clean['interview_analysis_transport'] = 'android' if native_admission else 'browser'
         await self.application(clean, receive, send)

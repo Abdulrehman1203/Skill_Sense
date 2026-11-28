@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 import requests
 from django.conf import settings
+from urllib3.util import Timeout
 
 from . import storage
 
@@ -128,13 +129,28 @@ def provider_asset_url(url):
 
 
 def probe_provider_asset(url):
-    try:
-        with requests.get(provider_asset_url(url), headers={'Range': 'bytes=0-15'}, stream=True,
-                          allow_redirects=False, timeout=(2, 3)) as response:
-            if response.status_code not in (200, 206):
-                raise MediaUnavailable('audio_origin_unavailable')
-    except requests.RequestException:
-        raise MediaUnavailable('audio_origin_unavailable') from None
+    url = provider_asset_url(url)
+    deadline = time.monotonic() + 4
+    # A CDN connection can reset before returning headers for a valid asset.
+    # Give the lightweight probe a new connection within its request budget.
+    for _ in range(5):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            with requests.get(url, headers={'Range': 'bytes=0-15'}, stream=True,
+                              allow_redirects=False,
+                              timeout=Timeout(total=remaining, connect=2, read=3)) as response:
+                if response.status_code not in (200, 206):
+                    break
+                return
+        except requests.exceptions.SSLError:
+            break
+        except requests.ConnectionError:
+            continue
+        except requests.RequestException:
+            break
+    raise MediaUnavailable('audio_origin_unavailable')
 
 
 def download_provider_asset(url, path):

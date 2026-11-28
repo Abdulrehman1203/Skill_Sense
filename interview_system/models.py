@@ -905,6 +905,7 @@ class SocketTicket(models.Model):
     credential_expires_at = models.DateTimeField()
     expires_at = models.DateTimeField(db_index=True)
     consumed_at = models.DateTimeField(null=True)
+    transport = models.CharField(max_length=7, default='browser', choices=[('browser', 'Browser'), ('android', 'Android')])
 
     class Meta:
         db_table = 'socket_tickets'

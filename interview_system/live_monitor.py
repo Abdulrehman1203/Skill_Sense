@@ -11,6 +11,7 @@ import uuid
 
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
+from django.utils import timezone
 
 from .consumers import io
 from .monitor_configuration import monitor_configuration_status, relay_configured
@@ -62,7 +63,8 @@ class LiveMonitorSocket(AsyncWebsocketConsumer):
             if self.role not in ('camera', 'viewer'):
                 raise ValueError('invalid_role')
             self.lease = await io(redeem_ticket_async(self.scope.pop('interview_analysis_ticket', None),
-                                                     params['session_id'], self.role))
+                                                     params['session_id'], self.role,
+                                                     self.scope.get('interview_analysis_transport', 'browser')))
             if self.role == 'viewer':
                 emit_event('monitor_attempt')
             self.guard = SocketGuard(self.lease, self.role, self.channel_name)
@@ -101,6 +103,32 @@ class LiveMonitorSocket(AsyncWebsocketConsumer):
             members = sorted((self.channel_name, peer)) if peer else []
             self.generation = hashlib.sha256('|'.join(members).encode()).hexdigest() if peer else None
         await self.emit({'type': 'presence', 'generation': self.generation})
+        remaining = (self.lease.expires_at - timezone.now()).total_seconds()
+        if remaining <= 12 and not getattr(self, 'renewal_requested', False):
+            self.renewal_requested = True
+            await self.emit({'type': 'renew'})
+
+    async def renew(self, message):
+        if not self.renewal_requested or set(message) != {'type', 'ticket'}:
+            raise ValueError('invalid_renewal')
+        previous = self.lease
+        replacement = await io(redeem_ticket_async(
+            message['ticket'], previous.session_id, self.role,
+            self.scope.get('interview_analysis_transport', 'browser'),
+        ))
+        if (replacement.user_id, replacement.clerk_subject, replacement.clerk_session_id) != (
+                previous.user_id, previous.clerk_subject, previous.clerk_session_id):
+            raise SocketAuthorizationError('access_denied')
+        if replacement.expires_at <= previous.expires_at:
+            return
+        # Recheck the old lease and retain the original connection reservation.
+        # A redeemed ticket cannot revive a connection that already expired.
+        await io(check_lease_async(previous))
+        self.guard.lease = replacement
+        if not await io(self.guard.reserve(refresh=True)):
+            raise SocketAuthorizationError('monitor_unavailable')
+        self.lease = replacement
+        self.renewal_requested = False
 
     async def watch(self):
         try:
@@ -122,12 +150,19 @@ class LiveMonitorSocket(AsyncWebsocketConsumer):
                     raise ValueError('invalid_signal')
                 message = json.loads(text_data)
                 await self.refresh()
-                if not self.peer or message.get('generation') != self.generation:
-                    raise ValueError('stale_signal')
+                if not isinstance(message, dict):
+                    raise ValueError('invalid_signal')
+                if message.get('type') == 'renew':
+                    await self.renew(message)
+                    return
                 if self.role == 'viewer' and message.get('type') == 'metric':
                     ms, relay = message.get('milliseconds'), message.get('relay')
-                    if not self.sent_description or self.measured or type(ms) is not int or not 0 <= ms <= 86400000 or type(relay) is not bool:
+                    if type(ms) is not int or not 0 <= ms <= 86400000 or type(relay) is not bool:
                         raise ValueError('invalid_metric')
+                    if not self.peer or message.get('generation') != self.generation or self.measured:
+                        return
+                    if not self.sent_description:
+                        return
                     self.measured = True
                     emit_event('monitor_media', duration_ms=ms)
                     if relay:
@@ -135,9 +170,9 @@ class LiveMonitorSocket(AsyncWebsocketConsumer):
                     if message.get('reconnect') is True:
                         emit_event('monitor_reconnect')
                     return
-                if self.sent_description:
-                    raise ValueError('stale_signal')
                 validate_description(message, self.role)
+                if not self.peer or message.get('generation') != self.generation or self.sent_description:
+                    return
                 self.sent_description = True
                 await io(self.channel_layer.send(self.peer, {'type': 'monitor.signal', 'message': message}))
             except Exception as error:

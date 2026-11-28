@@ -42,6 +42,9 @@ TOOL_TIMEOUT = re.compile(r'\btimeout of \d+ms exceeded\b', re.IGNORECASE)
 FINISH_SPEECH = "Have you finished your answers, or do you need more time?"
 FAREWELL_COMPLETE = "Thank you. Your interview is complete. Goodbye."
 FAREWELL_EARLY = "Your interview has ended. Your available answers have been saved. Goodbye."
+FAREWELL_GRACE = timedelta(seconds=10)
+TRANSCRIPT_STOP_GRACE = timedelta(seconds=20)
+FAREWELL_INSTRUCTION = 'Say speak_text verbatim once. Then remain silent. The server will end the call shortly.'
 
 
 def clean(text):
@@ -443,7 +446,7 @@ def finish_confirmed(row, call):
                 confirmed = False
             elif prompted and any(re.fullmatch(
                 r'(?:(?:yes|yeah|yep|okay|ok|uh|um) )*'
-                r'(?:i (?:(?:am|m) (?:finished|done)|(?:have )?finished(?: my answers?)?)|'
+                r'(?:i (?:(?:am|m) (?:finished|done)(?: (?:with )?my answers?)?|(?:have )?finished(?: my answers?)?)|'
                 r'my answers? (?:is|are) complete|that (?:is|s) all|finish the interview)'
                 r'(?: (?:thank you|thanks|please))?',
                 clean(text),
@@ -453,7 +456,7 @@ def finish_confirmed(row, call):
 
 
 @transaction.atomic
-def control(payload):
+def control(payload, *, transcript_fallback=False):
     call = payload.get('call')
     args = tool_arguments(payload.get('name'), payload.get('args'))
     if not isinstance(call, dict) or args is None:
@@ -473,7 +476,20 @@ def control(payload):
     action = args.get('action')
     if action not in ('current', 'answer', 'skip', 'repeat', 'pause', 'resume', 'finish', 'stop_early', 'recover'):
         raise ValidationError('Unknown conversation action.')
+    receipt_payload = [payload, 'verified_transcript_completion'] if transcript_fallback else payload
+    key = hashlib.sha256(json.dumps(receipt_payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     if row.stop_requested_at:
+        # A signed transcript event may arrive before Retell calls the finish
+        # tool. Only the tool can deliver speech back to the agent.
+        if (action == 'finish' and not transcript_fallback and row.end_kind == 'COMPLETED'
+                and not row.stop_attempts and not row.stop_confirmed_at and finish_confirmed(row, call)
+                and not row.receipts.filter(response__speech_action='FAREWELL').exists()):
+            row.next_stop_at = timezone.now() + FAREWELL_GRACE
+            row.save(update_fields=['next_stop_at'])
+            response = reply(row, FAREWELL_INSTRUCTION, speech_action='FAREWELL')
+            ConversationReceipt.objects.create(conversation=row, key=key, response=response)
+            transaction.on_commit(lambda: dispatch_stop(row.pk))
+            return response
         return reply(row, 'Ending has already been requested. Remain silent; the server will end the call.')
     if action == 'current':
         if row.paused:
@@ -488,7 +504,6 @@ def control(payload):
                     return reply(row)
         elif row.progress[row.questions[-1]['id']].get('finish_prompt_issued'):
             return reply(row)
-    key = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     existing = row.receipts.filter(key=key).first()
     if existing:
         return reply(row, 'This command was already processed. Wait silently; do not replay its speech.')
@@ -582,17 +597,14 @@ def control(payload):
                 speech_action = 'ASK_FINISH'
                 message = 'Ask once: "Have you finished your answers, or do you need more time?" Then wait for explicit confirmation.'
     if row.end_kind:
-        speech_action = 'FAREWELL'
         row.stop_requested_at = timezone.now()
-        # The tool response precedes spoken playback. Never race the closing
-        # sentence with the stop API. Persist the deadline for broker recovery.
-        row.next_stop_at = row.stop_requested_at + timedelta(seconds=10)
+        if transcript_fallback:
+            row.next_stop_at = row.stop_requested_at + TRANSCRIPT_STOP_GRACE
+        else:
+            speech_action = 'FAREWELL'
+            row.next_stop_at = row.stop_requested_at + FAREWELL_GRACE
+            message = FAREWELL_INSTRUCTION
         transaction.on_commit(lambda: dispatch_stop(row.pk))
-        message = ('Say exactly: "Thank you. Your interview is complete. Goodbye." Then remain silent. '
-                   'Do not ask questions or call any more tools. The server will end the call shortly.'
-                   if row.end_kind == 'COMPLETED' else
-                   'Say exactly: "Your interview has ended. Your available answers have been saved. Goodbye." '
-                   'Then remain silent. Do not ask questions or call any more tools.')
     row.revision += 1
     row.save()
     if action not in ('current', 'repeat'):

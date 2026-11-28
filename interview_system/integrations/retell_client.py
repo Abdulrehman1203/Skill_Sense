@@ -240,7 +240,7 @@ def find_interview_calls(interview_id):
         response = requests.post(
             'https://api.retellai.com/v3/list-calls',
             headers={'Authorization': f'Bearer {_configuration("RETELL_API_KEY")}'},
-            json={'filter_criteria': {'metadata': [{'type': 'string', 'key': 'interview_id', 'value': str(interview_id)}]},
+            json={'filter_criteria': {'metadata': [{'type': 'string', 'op': 'eq', 'key': 'interview_id', 'value': str(interview_id)}]},
                   'sort_order': 'descending', 'limit': 100},
             timeout=_REQUEST_TIMEOUT, allow_redirects=False,
         )
@@ -255,6 +255,10 @@ def find_interview_calls(interview_id):
             raise RetellUnavailableError('Retell reconciliation failed.') from None
         if not isinstance(data, dict) or not isinstance(data.get('items'), list):
             raise RetellUnavailableError('Retell reconciliation failed.')
+        # A partial page cannot prove that precisely one call was created.
+        # Keep the creation-uncertain fence until the operator can reconcile it.
+        if data.get('has_more') is True:
+            raise RetellUnavailableError('Retell reconciliation is incomplete.')
         return [item for item in data['items'] if isinstance(item, dict)
                 and item.get('agent_id') == _configuration('RETELL_AGENT_ID')
                 and isinstance(item.get('metadata'), dict)

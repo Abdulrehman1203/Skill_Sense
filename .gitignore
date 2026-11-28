@@ -1,10 +1,14 @@
-# ── Environment ──────────────────────────────────────────────
+# -------------------------------------------------------------
+# Environment
+# -------------------------------------------------------------
 .env
 /.refactor-backup/
 .env.*
 !.env.example
 
-# ── Python ───────────────────────────────────────────────────
+# -------------------------------------------------------------
+# Python
+# -------------------------------------------------------------
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -14,7 +18,9 @@ build/
 *.pyd
 .Python
 
-# ── Virtual environments ─────────────────────────────────────
+# -------------------------------------------------------------
+# Virtual environments
+# -------------------------------------------------------------
 .venv/
 .venv-vision/
 .venv-vision-runtime/
@@ -24,48 +30,65 @@ venv/
 env/
 ENV/
 
-# ── IDE ──────────────────────────────────────────────────────
+# -------------------------------------------------------------
+# IDE
+# -------------------------------------------------------------
 .idea/
 .vscode/
 *.swp
 *.swo
 
-# ── Database ─────────────────────────────────────────────────
+# -------------------------------------------------------------
+# Database
+# -------------------------------------------------------------
 db.sqlite3
 *.sqlite3
 test_backend_test_*
 
-
-# ── Django collected static & media uploads ──────────────────
+# -------------------------------------------------------------
+# Django collected static & media uploads
+# -------------------------------------------------------------
 staticfiles/
 static_root/
 media/
 
-# ── Logs ─────────────────────────────────────────────────────
+# -------------------------------------------------------------
+# Logs
+# -------------------------------------------------------------
 *.log
 logs/
 .interview-analysis-b7-load-*.json
 .interview_analysis-b7-load-*.json
 
-# ── OS artifacts ─────────────────────────────────────────────
+# -------------------------------------------------------------
+# OS artifacts
+# -------------------------------------------------------------
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# ── Secrets / Certs ──────────────────────────────────────────
+# -------------------------------------------------------------
+# Secrets / Certs
+# -------------------------------------------------------------
 *.pem
 *.key
 *.cert
 *.crt
 secrets.json
 
-# ── Local agent / AI tooling config ──────────────────────────
+# -------------------------------------------------------------
+# Local agent / AI tooling config
+# -------------------------------------------------------------
 .agents/
 
-# ── Markdown files ───────────────────────────────────────────
+# -------------------------------------------------------------
+# Markdown files
+# -------------------------------------------------------------
 *.md
 
-# ── Coverage / Test artifacts & suites ───────────────────────
+# -------------------------------------------------------------
+# Coverage / Test artifacts & suites
+# -------------------------------------------------------------
 .coverage
 .coverage.*
 htmlcov/
@@ -86,7 +109,9 @@ tests.py
 verification/
 /ai_interview_recruitment/testing.py
 
-# ── Review / Backups / Audits ────────────────────────────────
+# -------------------------------------------------------------
+# Review / Backups / Audits
+# -------------------------------------------------------------
 review/
 backups/
 /docs/
@@ -96,8 +121,12 @@ backups/
 /requirements-vision-export.txt
 /requirements-vision-win-py312.lock
 
-# ── Temporary / AI scratch files ─────────────────────────────
+# -------------------------------------------------------------
+# Temporary / AI scratch files
+# -------------------------------------------------------------
+tmp/
 tmp_genai/
+design/
 
 # -- Celery Beat schedule (auto-generated runtime state) --
 celerybeat-schedule.bak
@@ -105,7 +134,9 @@ celerybeat-schedule.dat
 celerybeat-schedule.dir
 celerybeat-schedule
 
-# ── Local scripts & container tools ──────────────────────────
+# -------------------------------------------------------------
+# Local scripts & container tools
+# -------------------------------------------------------------
 *.ps1
 *.bat
 Start-InterviewServices.ps1
@@ -119,7 +150,9 @@ Dockerfile.*
 Makefile
 compose.yaml
 
-# ── Local prototype & redesign mockups ───────────────────────
+# -------------------------------------------------------------
+# Local prototype & redesign mockups
+# -------------------------------------------------------------
 *-prototype.html
 *-redesign.html
 candidate-report-prototype.html
@@ -128,3 +161,9 @@ recruiter-analytics-prototype.html
 recruiter-ranking-prototype.html
 recruiter-ranking-redesign.html
 recruiter-scoring-model-prototype.html
+
+# Retain the focused Android provider-contract coverage.
+!/interview_system/test_android_voice_contract.py
+!/interview_system/test_android_links_contract.py
+!/interview_system/test_android_media_contract.py
+!/interview_system/test_android_monitor_replay_contract.py

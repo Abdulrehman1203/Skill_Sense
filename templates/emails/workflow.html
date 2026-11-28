@@ -1,0 +1,88 @@
+{% load tz %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ heading }} · SkillSense</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f1f5fb;color:#0f172a;font-family:Arial,Helvetica,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f1f5fb">
+    <tr>
+      <td align="center" style="padding:32px 12px;">
+        <!--[if mso]><table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff"
+               style="max-width:600px;border:1px solid #dbe4f1;border-radius:16px;">
+          <tr>
+            <td bgcolor="#ffffff" style="padding:20px 26px;border-bottom:3px solid {{ accent }};border-radius:15px 15px 0 0;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td width="42" style="padding-right:12px;">
+                    <img src="{{ logo_url }}" width="40" height="40" alt="" style="display:block;border:0;width:40px;height:40px;">
+                  </td>
+                  <td>
+                    <p style="margin:0;color:#0f172a;font-size:22px;font-weight:bold;line-height:26px;">SkillSense</p>
+                    <p style="margin:2px 0 0;color:#475569;font-size:13px;line-height:18px;">{{ workspace_label }}</p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 26px 26px;">
+              {% if section %}
+              <p style="margin:0 0 9px;color:{{ accent }};font-size:13px;font-weight:bold;line-height:19px;">{{ section }}</p>
+              {% endif %}
+              <h1 style="margin:0 0 14px;color:#0f172a;font-size:27px;line-height:34px;">{{ heading }}</h1>
+              {% if is_candidate %}
+              <p style="margin:0 0 6px;color:#334155;font-size:16px;line-height:25px;">Hi{% if first_name %} {{ first_name }}{% endif %},</p>
+              {% endif %}
+              <p style="margin:0 0 22px;color:#334155;font-size:16px;line-height:25px;">{{ intro }}</p>
+              {% if job_title or company_name or event_at %}
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="{{ panel_color }}"
+                     style="border:1px solid {{ panel_border }};border-radius:10px;">
+                <tr>
+                  <td style="padding:15px 17px;">
+                    {% if job_title %}
+                    <p style="margin:0;color:#475569;font-size:13px;line-height:19px;">Role</p>
+                    <p style="margin:0;color:#0f172a;font-size:17px;font-weight:bold;line-height:25px;overflow-wrap:anywhere;">{{ job_title }}</p>
+                    {% endif %}
+                    {% if company_name %}
+                    <p style="margin:8px 0 0;color:#334155;font-size:14px;line-height:21px;">
+                      <strong>Company</strong> &nbsp;{{ company_name }}
+                    </p>
+                    {% endif %}
+                    {% if event_at %}
+                    <p style="margin:8px 0 0;color:#334155;font-size:14px;line-height:21px;">
+                      <strong>{{ event_label }}</strong> &nbsp;{% timezone "UTC" %}{{ event_at|date:"j M Y, H:i" }} UTC{% endtimezone %}
+                    </p>
+                    {% endif %}
+                  </td>
+                </tr>
+              </table>
+              {% endif %}
+              <h2 style="margin:22px 0 6px;color:#0f172a;font-size:17px;line-height:24px;">What to do next</h2>
+              <p style="margin:0;color:#334155;font-size:15px;line-height:24px;">{{ next_step }}</p>
+              {% if workspace_url %}
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:18px;">
+                <tr>
+                  <td bgcolor="{{ accent }}" style="border-radius:8px;mso-padding-alt:11px 16px;">
+                    <a href="{{ workspace_url }}" style="display:inline-block;padding:11px 16px;color:#fff;font-size:15px;font-weight:bold;line-height:22px;text-decoration:none;mso-padding-alt:0;">{{ button_label }}</a>
+                  </td>
+                </tr>
+              </table>
+              {% endif %}
+            </td>
+          </tr>
+          <tr>
+            <td bgcolor="#f8fafc" style="padding:15px 26px;border-top:1px solid #e2e8f0;border-radius:0 0 15px 15px;">
+              <p style="margin:0;color:#475569;font-size:13px;line-height:20px;">{{ footer }}</p>
+            </td>
+          </tr>
+        </table>
+        <!--[if mso]></td></tr></table><![endif]-->
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

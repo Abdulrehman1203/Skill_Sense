@@ -13,9 +13,10 @@ from .socket_auth import PURPOSES, SocketAuthorizationError, issue_ticket
 
 class TicketRequestSerializer(serializers.Serializer):
     purpose = serializers.ChoiceField(choices=PURPOSES)
+    transport = serializers.ChoiceField(choices=('browser', 'android'), default='browser')
 
     def to_internal_value(self, data):
-        if not isinstance(data, dict) or set(data) != {'purpose'}:
+        if not isinstance(data, dict) or 'purpose' not in data or set(data) - {'purpose', 'transport'}:
             raise serializers.ValidationError({'non_field_errors': ['Invalid request.']})
         return super().to_internal_value(data)
 
@@ -70,5 +71,9 @@ class SocketTicketView(APIView):
     def post(self, request, pk):
         options = TicketRequestSerializer(data=request.data)
         options.is_valid(raise_exception=True)
-        result = issue_ticket(request.user.pk, pk, options.validated_data['purpose'], request.auth)
+        transport = options.validated_data['transport']
+        if transport == 'android' and request.headers.get('Origin') is not None:
+            return Response({'error': 'invalid_request'}, status=400)
+        result = issue_ticket(request.user.pk, pk, options.validated_data['purpose'], request.auth,
+                              transport=transport)
         return Response(TicketResponseSerializer(result).data)

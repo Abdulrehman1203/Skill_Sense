@@ -9,6 +9,7 @@ from django.contrib import admin
 from django.urls import include, path
 from interview_system.health import live, ready
 from interview_system.metrics import metrics
+from interview_system.android_links import asset_links, android_oauth_fallback, android_oauth_handoff
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularRedocView,
@@ -16,6 +17,9 @@ from drf_spectacular.views import (
 )
 
 urlpatterns = [
+    path(".well-known/assetlinks.json", asset_links, name="android-asset-links"),
+    path("oauth/android/callback", android_oauth_fallback, name="android-oauth-fallback"),
+    path("oauth/android/handoff", android_oauth_handoff, name="android-oauth-handoff"),
     path("api/health/", live, name="health"),
     path("api/health/live/", live, name="health-live"),
     path("api/health/ready/", ready, name="health-ready"),

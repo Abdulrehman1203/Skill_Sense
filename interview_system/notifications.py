@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from .answer_evaluation import digest
 from .models import Notification, NotificationOutbox, User
-from .notification_contract import CANDIDATE_EVENTS, EVENT_RESOURCES, LINK_FIELDS, RESOURCE_TYPES, event_name
+from .notification_contract import CANDIDATE_EVENTS, EMAIL_EVENTS, EVENT_RESOURCES, LINK_FIELDS, RESOURCE_TYPES, event_name
 from .notification_contract import inapp_message
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,7 @@ def queue_notification(user_id, event, *, resource_type, resource_id, revision, 
         'recipient': recipient, 'event': name, 'resource_type': resource_type, 'resource_id': resource_id,
         'revision': revision, 'links': links,
         'send_in_app': in_app,
-        'email_status': 'PENDING' if email else 'SKIPPED'})
+        'email_status': 'PENDING' if email and name in EMAIL_EVENTS else 'SKIPPED'})
     row = NotificationOutbox.objects.select_for_update().get(pk=row.pk)
     if row.links != links:
         raise ValueError('Business event cannot be reused with different links')
