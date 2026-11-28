@@ -1,0 +1,15 @@
+{% load tz %}{% autoescape off %}{{ heading }}
+
+{{ intro }}
+{% if job_title %}
+Role: {{ job_title }}{% endif %}{% if company_name %}
+Company: {{ company_name }}{% endif %}{% if event_at %}
+{{ event_label }}: {% timezone "UTC" %}{{ event_at|date:"j M Y, H:i" }} UTC{% endtimezone %}{% endif %}
+
+What to do next
+{{ next_step }}{% if workspace_url %}
+
+Open recruiter workspace: {{ workspace_url }}{% endif %}
+
+Candidate details are available after you sign in to SkillSense.
+{% endautoescape %}

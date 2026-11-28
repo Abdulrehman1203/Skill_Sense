@@ -707,6 +707,12 @@ class CandidateProfileView(generics.RetrieveUpdateAPIView):
 #  Job ViewSet
 # ═══════════════════════════════════════════════════════════════
 
+def candidate_visible_jobs():
+    return models.Q(status=Job.Status.ACTIVE) & (
+        models.Q(deadline__isnull=True) | models.Q(deadline__gte=timezone.localdate())
+    )
+
+
 @extend_schema_view(
     list=extend_schema(tags=["Jobs"], summary="List jobs"),
     retrieve=extend_schema(tags=["Jobs"], summary="Retrieve a job"),
@@ -736,7 +742,7 @@ class JobViewSet(ModelViewSet):
         user = self.request.user
         jobs = Job.objects.select_related("recruiter").prefetch_related("job_skills")
         if not user or not user.is_authenticated:
-            return jobs.filter(status=Job.Status.ACTIVE)
+            return jobs.filter(candidate_visible_jobs())
 
         if getattr(user, "role", None) == User.Role.RECRUITER:
             recruiter_profile = getattr(user, "recruiter_profile", None)
@@ -764,7 +770,7 @@ class JobViewSet(ModelViewSet):
             return jobs
 
         candidate = getattr(user, "candidate_profile", None)
-        return jobs.filter(status=Job.Status.ACTIVE).annotate(
+        return jobs.filter(candidate_visible_jobs()).annotate(
             has_applied=models.Exists(
                 Application.objects.filter(candidate=candidate, job_id=models.OuterRef("pk"))
             ),
@@ -884,7 +890,7 @@ class JobSkillViewSet(ModelViewSet):
     def get_queryset(self):
         if self.action in ("list", "retrieve", "start_voice_session", "voice_session", "end_voice_session", "sync_voice_session"):
             user = self.request.user
-            visible_jobs = Job.objects.filter(status=Job.Status.ACTIVE)
+            visible_jobs = Job.objects.filter(candidate_visible_jobs())
             if user and user.is_authenticated and getattr(user, "role", None) == User.Role.RECRUITER:
                 visible_jobs = Job.objects.filter(
                     models.Q(status=Job.Status.ACTIVE) | models.Q(recruiter__user=user)

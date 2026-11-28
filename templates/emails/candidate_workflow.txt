@@ -1,0 +1,17 @@
+{% load tz %}{% autoescape off %}{{ heading }}
+
+Hi{% if first_name %} {{ first_name }}{% endif %},
+
+{{ intro }}
+{% if job_title %}
+Role: {{ job_title }}{% endif %}{% if company_name %}
+Company: {{ company_name }}{% endif %}{% if event_at %}
+{% timezone "UTC" %}{% if event_label == "Starts at" %}Your interview starts on{% else %}{{ event_label }}:{% endif %} {{ event_at|date:"l, F j, Y" }} at {{ event_at|date:"H:i" }} UTC{% endtimezone %}{% endif %}
+
+What to do next
+{{ next_step }}{% if workspace_url %}
+
+Open candidate workspace: {{ workspace_url }}{% endif %}
+
+The SkillSense team
+{% endautoescape %}

@@ -40,6 +40,7 @@ class SegmentInput(serializers.Serializer):
     nonce = serializers.UUIDField()
     call_id = serializers.CharField(max_length=255)
     acknowledged = serializers.BooleanField()
+    heartbeat = serializers.BooleanField(required=False, default=False)
     mime = serializers.ChoiceField(choices=['video/webm', 'video/mp4'])
     start_ms = serializers.IntegerField(min_value=0)
     uncertainty_ms = serializers.IntegerField(min_value=0, max_value=MAX_CLOCK_UNCERTAINTY_MS)
@@ -53,7 +54,8 @@ class ReplayConsent(APIView):
     }))
     def get(self, request, pk):
         session = candidate_session(request, pk)
-        return private({'enabled': settings.REPLAY_CAPTURE_ENABLED and storage.configured() and session.video_required,
+        return private({'enabled': settings.REPLAY_CAPTURE_ENABLED and storage.configured() and session.video_required
+                        and session.ended_at is None and session.audio_ended_at is None,
                         'server_ms': time.time_ns() // 1_000_000})
 
     @extend_schema(request=SegmentInput, responses=inline_serializer('ReplaySegmentReceipt', fields={
@@ -77,9 +79,24 @@ class ReplayConsent(APIView):
                     if (segment.mime != values['mime'] or segment.start_ms != values['start_ms']
                             or segment.uncertainty_ms != values['uncertainty_ms']):
                         return private(status=409)
+                    if values['heartbeat']:
+                        # Native finalized MP4 segments do not emit uploadable chunks
+                        # until sealed. Keep only this owned, open capture alive.
+                        if (not settings.REPLAY_CAPTURE_ENABLED or replay.state != State.RECORDING
+                                or segment.ended_ms is not None or replay.capture_until <= now
+                                or attempt.retell_session_id != call.pk or attempt.status != Interview.Status.LIVE
+                                or call.ended_at is not None or session.ended_at is not None
+                                or session.audio_ended_at is not None):
+                            return private(status=409)
+                        replay.last_activity = now
+                        replay.due_at = now + UPLOAD_GRACE
+                        replay.save(update_fields=['last_activity', 'due_at'])
                     return private({'segment': segment.pk})
+            if values['heartbeat']:
+                return private(status=409)
             if (attempt.retell_session_id != call.pk or attempt.status != Interview.Status.LIVE
                     or call.ended_at is not None or not session.video_required
+                    or session.ended_at is not None or session.audio_ended_at is not None
                     or abs(int(now.timestamp() * 1000) - values['start_ms']) > 15_000):
                 return private(status=409)
             if replay is None:

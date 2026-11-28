@@ -11,6 +11,7 @@ EVENT_MESSAGES = {
     'feedback_retracted': ('Interview feedback withdrawn', 'A previously released feedback report was withdrawn. Sign in for its current status.'),
 }
 CANDIDATE_EVENTS = {'interview_scheduled', 'application_status_changed', 'feedback_released', 'feedback_retracted'}
+EMAIL_EVENTS = CANDIDATE_EVENTS | {'application_received', 'score_ready'}
 INAPP_MESSAGES = {
     'application_received': 'A new application has been received. Open the application to review it.',
     'interview_scheduled': 'Your interview has been scheduled. View your interview details.',

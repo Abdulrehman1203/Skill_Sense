@@ -74,7 +74,8 @@ class AnalysisSocket(AsyncWebsocketConsumer):
         try:
             secret = self.scope.pop('interview_analysis_ticket', None)
             session_id = self.scope['url_route']['kwargs']['session_id']
-            self.lease = await io(socket_db.redeem(secret, session_id, self.purpose))
+            transport = self.scope.get('interview_analysis_transport', 'browser')
+            self.lease = await io(socket_db.redeem(secret, session_id, self.purpose, transport))
             secret = None
             self.guard = SocketGuard(self.lease, self.purpose, uuid.uuid4().hex)
             stage = 'guard'

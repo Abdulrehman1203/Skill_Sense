@@ -114,6 +114,8 @@ EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD") or _brevo_smtp_key
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").lower() in ("true", "1", "yes")
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "10"))
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "").strip() or "webmaster@localhost"
+RECRUITER_EMAIL_WORKSPACE_URL = os.getenv("RECRUITER_EMAIL_WORKSPACE_URL", "").strip()
+CANDIDATE_EMAIL_WORKSPACE_URL = os.getenv("CANDIDATE_EMAIL_WORKSPACE_URL", "").strip()
 
 
 # Database
@@ -505,3 +507,10 @@ if REPLAY_R2_BUCKET:
 from corsheaders.defaults import default_headers as _cors_default_headers
 CORS_ALLOW_HEADERS = (*_cors_default_headers, 'x-replay-elapsed', 'x-replay-sha256')
 CORS_EXPOSE_HEADERS = ('Retry-After',)
+
+# Staging debug and production signing certificates must be configured separately.
+# Public fingerprints only; an empty setting publishes no app association.
+ANDROID_APP_LINKS_SHA256_FINGERPRINTS = tuple(
+    value.strip().upper() for value in
+    os.getenv('ANDROID_APP_LINKS_SHA256_FINGERPRINTS', '').split(',') if value.strip()
+)

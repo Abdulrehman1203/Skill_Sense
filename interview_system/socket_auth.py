@@ -94,8 +94,8 @@ def _credential_context(user, claims, now):
 
 
 @sensitive_variables('verified_claims', 'secret')
-def issue_ticket(user_id, session_id, purpose, verified_claims):
-    if purpose not in PURPOSES:
+def issue_ticket(user_id, session_id, purpose, verified_claims, *, transport='browser'):
+    if purpose not in PURPOSES or transport not in ('browser', 'android'):
         raise SocketAuthorizationError('invalid_request', 400)
     with transaction.atomic():
         # Serializes issuance across all sessions/purposes for this user, bounding outstanding secrets.
@@ -122,7 +122,7 @@ def issue_ticket(user_id, session_id, purpose, verified_claims):
         expires = min(credential_expiry, now + timedelta(seconds=max(1, settings.INTERVIEW_ANALYSIS_TICKET_TTL_SECONDS)))
         SocketTicket.objects.create(
             digest=hashlib.sha256(secret.encode('ascii')).hexdigest(), user=user, session=session,
-            purpose=purpose, clerk_session_id=sid, clerk_subject=user.clerk_id,
+            purpose=purpose, transport=transport, clerk_session_id=sid, clerk_subject=user.clerk_id,
             credential_expires_at=credential_expiry, expires_at=expires,
         )
     suffix = 'observe/' if purpose == 'observer' else ''
@@ -143,19 +143,19 @@ class SocketLease:
 
 
 @sensitive_variables('secret')
-def redeem_ticket(secret, session_id, purpose):
+def redeem_ticket(secret, session_id, purpose, transport='browser'):
     """One conditional UPDATE wins across processes. Invalid scope cannot redeem it.
 
     A correctly scoped claim is spent even when the subsequent eligibility check fails.
     The browser supplies only the secret; identity is read exclusively from the DB.
     """
-    if purpose not in PURPOSES or not isinstance(secret, str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', secret):
+    if transport not in ('browser', 'android') or purpose not in PURPOSES or not isinstance(secret, str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', secret):
         raise SocketAuthorizationError('ticket_invalid', 401)
     digest = hashlib.sha256(secret.encode('ascii')).hexdigest()
     now = timezone.now()
     with transaction.atomic():
         claim = SocketTicket.objects.filter(
-            digest=digest, session_id=session_id, purpose=purpose, consumed_at__isnull=True,
+            digest=digest, session_id=session_id, purpose=purpose, transport=transport, consumed_at__isnull=True,
             expires_at__gt=now, credential_expires_at__gt=now,
         )
         if claim.update(consumed_at=now) != 1:

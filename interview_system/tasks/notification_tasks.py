@@ -3,16 +3,14 @@ import uuid
 from datetime import timedelta
 
 from celery import shared_task
-from django.conf import settings
-from django.core.mail import get_connection, send_mail
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from ..models import NotificationOutbox
-from ..notification_email import candidate_email
+from ..models import NotificationOutbox, User
+from ..notification_email import send_notification_email
 from .guards import skip_missing_resource
-from ..notification_contract import EVENT_MESSAGES, event_name
+from ..notification_contract import EMAIL_EVENTS, event_name
 
 
 @shared_task(ignore_result=True, acks_late=True, soft_time_limit=15, time_limit=20)
@@ -33,6 +31,10 @@ def deliver_notification_outbox(outbox_id):
             return {'status': 'SKIPPED', 'notification_id': str(row.pk)}
         if row.email_status in ('SENT', 'SKIPPED', 'FAILED'):
             return {'status': row.email_status, 'notification_id': str(row.pk)}
+        if row.event not in EMAIL_EVENTS:
+            row.email_status, row.claim_token, row.lease_until = 'SKIPPED', None, None
+            row.save(update_fields=['email_status', 'claim_token', 'lease_until'])
+            return {'status': 'SKIPPED', 'notification_id': str(row.pk)}
         if row.next_attempt_at > timezone.now() or (row.lease_until and row.lease_until > timezone.now()):
             return {'status': 'PENDING', 'notification_id': str(row.pk)}
         if row.email_attempts >= 4:
@@ -40,15 +42,32 @@ def deliver_notification_outbox(outbox_id):
             row.claim_token = row.lease_until = None
             row.save()
             return {'status': 'FAILED', 'notification_id': str(row.pk)}
+        if row.event == 'score_ready' and (application_id := row.links.get('application_id')):
+            # Serialize email claims across score revisions. The outbox lease
+            # protects delivery after the transaction releases the user lock.
+            User.objects.select_for_update(no_key=True).only('pk').get(pk=row.recipient_id)
+            other_scores = NotificationOutbox.objects.filter(
+                recipient_id=row.recipient_id, event='score_ready',
+                links__application_id=application_id,
+            ).exclude(pk=row.pk)
+            if other_scores.filter(email_status='SENT').exists():
+                row.email_status, row.claim_token, row.lease_until = 'SKIPPED', None, None
+                row.save(update_fields=['email_status', 'claim_token', 'lease_until'])
+                return {'status': 'SKIPPED', 'notification_id': str(row.pk)}
+            active_lease = other_scores.filter(
+                email_status='SENDING', lease_until__gt=timezone.now(),
+            ).order_by('-lease_until').values_list('lease_until', flat=True).first()
+            if active_lease:
+                row.next_attempt_at = active_lease
+                row.save(update_fields=['next_attempt_at'])
+                return {'status': 'PENDING', 'notification_id': str(row.pk)}
         row.email_attempts += 1
         row.total_email_attempts += 1
         row.claim_token, row.lease_until = token, timezone.now() + timedelta(seconds=60)
         row.email_status = 'SENDING'
         row.save()
     try:
-        subject, message = candidate_email(row)
-        sent = send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [row.recipient.email],
-            fail_silently=False, connection=get_connection())
+        sent = send_notification_email(row)
         if sent != 1:
             raise RuntimeError('EMAIL_NOT_ACCEPTED')
     except Exception:

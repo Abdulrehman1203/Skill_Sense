@@ -70,6 +70,27 @@ def normalize(value):
             "restful api design": "rest api", "rest api design": "rest api"}.get(value, value)
 
 
+_SKILL_ALIASES = {
+    "py": "python", "js": "javascript", "postgres": "postgresql",
+    "nodejs": "node.js", "csharp": "c#",
+    "restapis": "restapi", "restfulapi": "restapi", "restfulapis": "restapi",
+    "restfulapidesign": "restapi", "restapidesign": "restapi",
+    "react.js": "react", "reactjs": "react",
+    "tailwindcss": "tailwind", "mui": "materialui",
+    "bootstraplibraries": "bootstrap", "git/github": "git/github",
+}
+
+
+def skill_key(value):
+    # Mirror the résumé comparison in Flutter. Keep this normalization scoped
+    # to skills so it does not change certification or education checks.
+    key = re.sub(r"[\s_-]+", "", str(value).strip().lower())
+    alias = _SKILL_ALIASES.get(key)
+    if alias is not None or key in _SKILL_ALIASES.values():
+        return alias or key
+    return normalize(value)
+
+
 def employment_interval(duration):
     """Two explicit month/year endpoints, in either common numeric order.
 
@@ -94,12 +115,15 @@ def criterion(kind, name, status, evidence=""):
 def evaluate(policy, parsed, score):
     """Conservative evidence rules; omission is UNKNOWN, never an invented failure."""
     results = []
-    skills = {normalize(s): s for s in parsed.skills}
+    skills = {skill_key(s): s for s in parsed.skills}
+    if "git/github" in skills:
+        skills.setdefault("git", skills["git/github"])
     required = policy.get("skills_required", [])
     for skill in required:
-        found = normalize(skill) in skills
+        key = skill_key(skill)
+        found = key in skills
         results.append(criterion("skill", skill, "PASS" if found else "UNKNOWN",
-                                 skills[normalize(skill)] if found else "Not evidenced in extracted resume skills."))
+                                 skills[key] if found else "Not evidenced in extracted resume skills."))
     criteria = policy.get("screening_criteria", {})
     for cert in criteria.get("certifications", []):
         found = normalize(cert) in {normalize(c) for c in parsed.certifications}

@@ -63,8 +63,8 @@ def accept_live_transcript(call):
     if row.cursor == len(row.questions) and not row.stop_requested_at:
         from .conversation_control import control, finish_confirmed
         if finish_confirmed(row, call):
-            control({'name': 'interview_control', 'args': {'action': 'finish'},
-                     'call': call, 'source': 'verified_transcript_completion'})
+            control({'name': 'interview_control', 'args': {'action': 'finish'}, 'call': call},
+                    transcript_fallback=True)
 
 
 def current_answer(row):

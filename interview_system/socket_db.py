@@ -43,8 +43,8 @@ def _check_publisher(lease, generation):
         require_open(session, timezone.now())
 
 
-async def redeem(secret, session_id, purpose):
-    return await database_sync_to_async(_call)(redeem_ticket, secret, session_id, purpose)
+async def redeem(secret, session_id, purpose, transport='browser'):
+    return await database_sync_to_async(_call)(redeem_ticket, secret, session_id, purpose, transport)
 
 
 async def acquire(lease):
