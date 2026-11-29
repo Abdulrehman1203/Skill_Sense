@@ -13,7 +13,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 from ..models import Application, ApplicationAssessment, ParsedResume, Resume
 from .guards import skip_missing_resource
-from ..screening import ACTIVE_STAGES, apply_qualification_locked, dispatch, evaluate
+from ..screening import ACTIVE_STAGES, apply_qualification_locked, dispatch, evaluate, job_match_text
 
 logger = logging.getLogger(__name__)
 LEASE = timedelta(minutes=10)
@@ -142,7 +142,7 @@ def process_assessment(assessment_id):
         claimed.update(matcher_version=model_identity())
         policy = assessment.policy
         try:
-            result = match(parsed.raw_text, "\n".join(policy[k] for k in ("title", "description", "requirements")), policy["skills_required"])
+            result = match(parsed.raw_text, job_match_text(policy), policy["skills_required"])
             score = similarity_percentage(result["similarity"])
             if not score.is_finite() or not 0 <= score <= 100:
                 raise ValueError("Invalid matcher score")
