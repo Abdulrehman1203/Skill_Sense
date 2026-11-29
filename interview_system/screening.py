@@ -13,7 +13,7 @@ from .models import Application, ApplicationAssessment, Job, QuestionPreparation
 
 logger = logging.getLogger(__name__)
 ACTIVE_STAGES = ("QUEUED", "PARSING", "MATCHING", "SCREENING")
-POLICY_FIELDS = ("title", "description", "requirements", "skills_required", "screening_threshold",
+POLICY_FIELDS = ("title", "description", "requirements", "location", "job_type", "skills_required", "screening_threshold",
                  "auto_shortlist_enabled", "non_pass_policy", "screening_criteria")
 
 
@@ -26,6 +26,20 @@ def snapshot(job):
     return {**{name: getattr(job, name) for name in POLICY_FIELDS},
             "screening_threshold": str(job.screening_threshold),
             "version": job.screening_policy_version}
+
+
+def job_match_text(policy):
+    location = (policy.get("location") or "").strip()
+    work_arrangement = dict(Job.JobType.choices).get(policy.get("job_type"), "")
+    if location.casefold() == work_arrangement.casefold():
+        work_arrangement = ""
+
+    lines = [policy["title"]]
+    context = " | ".join(part for part in (location, work_arrangement) if part)
+    if context:
+        lines.append(context)
+    lines.extend((policy["description"], policy["requirements"]))
+    return "\n".join(lines)
 
 
 def dispatch(assessment_id):
