@@ -2,11 +2,50 @@ import base64
 import hashlib
 import re
 import os
+from datetime import datetime, timedelta, timezone
 from unittest import skipUnless
 from uuid import uuid4
 
+import jwt
 import redis
+from cryptography.hazmat.primitives.asymmetric import rsa
 from django.test import SimpleTestCase, override_settings
+from rest_framework.exceptions import AuthenticationFailed
+
+from .authentication import ClerkJWTAuthentication
+
+
+@override_settings(CLERK_ISSUER="https://clerk.example.test", CLERK_AUTHORIZED_PARTIES=["https://example.test"])
+class AndroidBearerTokenTests(SimpleTestCase):
+    def test_native_session_and_browser_authorized_party(self):
+        signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        public_key = jwt.algorithms.RSAAlgorithm.to_jwk(signing_key.public_key(), as_dict=True)
+        public_key["kid"] = "test-key"
+        verifier = ClerkJWTAuthentication()
+        claims = {
+            "iss": "https://clerk.example.test",
+            "sub": "user_test",
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=1),
+        }
+
+        def verify(extra_claims, origin=None):
+            token = jwt.encode({**claims, **extra_claims}, signing_key, algorithm="RS256", headers={"kid": "test-key"})
+            return verifier._verify_token(token, {"keys": [public_key]}, request_origin=origin)
+
+        self.assertEqual(verify({"sid": "sess_test"})["sub"], "user_test")
+        self.assertEqual(verify({"azp": "https://example.test"}, "https://example.test")["sub"], "user_test")
+        for invalid_claims, origin in (
+            ({}, None),
+            ({"sid": "sess_"}, None),
+            ({"sid": "sess_test", "azp": None}, None),
+            ({"sid": "sess_test", "azp": "https://untrusted.test"}, None),
+            ({"sid": "sess_test"}, "https://untrusted.test"),
+        ):
+            with self.subTest(claims=invalid_claims, origin=origin):
+                with self.assertRaisesMessage(AuthenticationFailed, "Invalid authorized party."):
+                    verify(invalid_claims, origin)
+        with self.assertRaisesMessage(AuthenticationFailed, "Session is pending."):
+            verify({"sid": "sess_test", "sts": "pending"})
 
 
 class AndroidLinksContractTests(SimpleTestCase):

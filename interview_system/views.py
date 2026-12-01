@@ -25,6 +25,7 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import GenericViewSet, ModelViewSet
 
 from .integrations import retell_client
+from .integrations.gemini_client import question_mix
 from .voice_views import VoiceInterviewMixin
 from .audit import record_audit
 from .models import AuditLogEntry, CandidateScore, FrameAnalysis, IntegrityThresholds, Notification
@@ -815,8 +816,9 @@ class JobViewSet(ModelViewSet):
         },
     )
     @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, IsRecruiter, IsJobOwner])
+    @transaction.atomic
     def publish(self, request: Request, pk: str | None = None) -> Response:
-        job = self.get_object()
+        job = get_object_or_404(Job.objects.select_for_update(), pk=self.get_object().pk)
         if job.status != Job.Status.DRAFT:
             return Response(
                 {"detail": "Only DRAFT jobs can be published."},
@@ -832,8 +834,13 @@ class JobViewSet(ModelViewSet):
                 {"detail": "Deadline must be in the future to publish job."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if not any(question_mix(job).values()):
+            return Response(
+                {"detail": "Add at least one interview question before publishing."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         job.status = Job.Status.ACTIVE
-        job.save()
+        job.save(update_fields=["status", "updated_at"])
         serializer = JobSerializer(job, context={"request": request})
         return Response(serializer.data, status=status.HTTP_200_OK)
 

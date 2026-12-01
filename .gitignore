@@ -5,6 +5,9 @@
 /.refactor-backup/
 .env.*
 !.env.example
+/stack.env
+/production.env
+/providers.env
 
 # -------------------------------------------------------------
 # Python
@@ -167,3 +170,35 @@ recruiter-scoring-model-prototype.html
 !/interview_system/test_android_links_contract.py
 !/interview_system/test_android_media_contract.py
 !/interview_system/test_android_monitor_replay_contract.py
+
+# Reproducible builds and isolated checks. Only reviewed container inputs are public.
+!/.dockerignore
+!/Dockerfile
+!/Dockerfile.replay
+!/Makefile
+!/compose.yaml
+!/deploy/
+/deploy/*
+!/deploy/containers/
+/deploy/containers/*
+!/deploy/containers/*.example
+!/deploy/containers/requirements-*.txt
+!/deploy/containers/nginx.conf
+!/deploy/containers/import_check.py
+!/deploy/containers/smoke.py
+!/deploy/containers/vision_start.py
+!/deploy/containers/stack.ps1
+!/deploy/azure/
+/deploy/azure/*
+!/deploy/azure/compose.yaml
+!/deploy/azure/Caddyfile
+!/deploy/azure/nginx-https.conf
+!/deploy/azure/bootstrap.sh
+!/deploy/azure/providers.env.example
+!/ai_interview_recruitment/test_settings.py
+!/ai_interview_recruitment/testing.py
+!/verification/
+/verification/*
+!/verification/isolated_site/
+/verification/isolated_site/*
+!/verification/isolated_site/sitecustomize.py

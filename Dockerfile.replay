@@ -1,0 +1,8 @@
+# Build on the same Django web image deployed to staging.
+ARG REPLAY_WEB_IMAGE=skillsense-web:local
+FROM ${REPLAY_WEB_IMAGE}
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg coreutils \
+    && rm -rf /var/lib/apt/lists/*
+USER 10001:10001
+CMD ["celery", "-A", "ai_interview_recruitment", "worker", "-Q", "interview_replay", "--concurrency=1", "--prefetch-multiplier=1", "--max-tasks-per-child=10", "--loglevel=INFO", "--hostname=replay@%h"]

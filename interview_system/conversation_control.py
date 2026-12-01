@@ -25,6 +25,12 @@ PAUSE_REQUEST = re.compile(
 RESUME_REQUEST = re.compile(
     r'(?:okay |ok )?(?:please )?(?:resume|continue|let s continue|i (?:am|m) ready(?: to continue)?)(?: now| please)?'
 )
+START_REQUEST = re.compile(
+    r'(?:(?:yes|yeah|okay|ok) )*(?:yes|yeah|ready|'
+    r'i (?:am|m) ready(?: to (?:start|begin))?|'
+    r'(?:(?:let s|can we|please) )?(?:start|begin)(?: the interview)?|'
+    r'go ahead)(?: now| please)?'
+)
 SKIP_REQUEST = re.compile(
     r'(?:please )?(?:(?:can|could) (?:i|we) )?(?:skip(?: (?:it|this|(?:this|the) question))?|'
     r'pass(?: on (?:this|the) question)?|i (?:do not|don t) know(?: the answer)?)(?: please)?'
@@ -403,6 +409,22 @@ def last_user(call):
     return next((t.get('content', '') for t in reversed(turns) if isinstance(t, dict) and t.get('role') == 'user'), '')
 
 
+def opening_readiness(row, call, args):
+    if row.cursor >= len(row.questions) or row.paused:
+        return False
+    question = row.questions[row.cursor]
+    if (str(args.get('question_id')) != question['id']
+            or row.progress[question['id']]['status'] != 'NOT_ASKED'
+            or any(not entry.get('source_interview') and entry['status'] != 'NOT_ASKED'
+                   for entry in row.progress.values())):
+        return False
+    turns = call.get('transcript_object')
+    if not isinstance(turns, list) or len(turns) > 10000 or not START_REQUEST.fullmatch(clean(last_user(call))):
+        return False
+    anchor, _ = question_segment(turns, row.questions, row.cursor, -1, True, first_anchor=True)
+    return anchor is None
+
+
 def repeat_recovery_turn(row, call):
     """Allow an explicit replay request when the first tool response was lost."""
     turns = call.get('transcript_object')
@@ -474,7 +496,7 @@ def control(payload, *, transcript_fallback=False):
     if row is None or row.call_id != interview.retell_session_id:
         row = initialize_locked(interview)
     action = args.get('action')
-    if action not in ('current', 'answer', 'skip', 'repeat', 'pause', 'resume', 'finish', 'stop_early', 'recover'):
+    if action not in ('current', 'start', 'answer', 'skip', 'repeat', 'pause', 'resume', 'finish', 'stop_early', 'recover'):
         raise ValidationError('Unknown conversation action.')
     receipt_payload = [payload, 'verified_transcript_completion'] if transcript_fallback else payload
     key = hashlib.sha256(json.dumps(receipt_payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -518,12 +540,30 @@ def control(payload, *, transcript_fallback=False):
         if not args:
             args = acknowledged_prompt_recovery(row, call)
             if not args or not recover_prompt(row, call, args):
+                last_turn = last_user(call)
+                if (not row.paused and row.cursor < len(row.questions) and not non_answer(last_turn)
+                        and not PAUSE_REQUEST.fullmatch(clean(last_turn))
+                        and matched_answer(candidate_segment(row, call, allow_transcription_variation=True),
+                                           {'_signed_answer': True})):
+                    return reply(row, 'No unspoken prompt could be recovered. If the candidate has finished '
+                                      'this answer, call submit_interview_answer with current_question.id now. '
+                                      'If they are still answering, wait silently.')
                 return reply(row, 'There is no unspoken prompt to recover. Wait silently.')
             recovered_prompt = True
         action = args['action']
         if not recovered_prompt:
             recovered_prompt = recover_prompt(row, call, args)
-    if action == 'stop_early':
+    if action == 'start' or (action == 'answer' and not recovery and args.get('_signed_answer')):
+        opening_confirmed = opening_readiness(row, call, args)
+    else:
+        opening_confirmed = False
+    if action == 'start' or opening_confirmed:
+        # Older in-flight agents can mistake readiness for an answer submission.
+        # The same verified opening response lets them recover without advancing.
+        if not opening_confirmed:
+            message = 'Wait until the candidate says they are ready to begin.'
+        action = 'start'
+    elif action == 'stop_early':
         explicit = STOP_REQUEST.fullmatch(clean(last_user(call)))
         if not explicit:
             message = 'Do not end the call. Ask the candidate to confirm explicitly if they want to stop the interview.'
@@ -583,7 +623,7 @@ def control(payload, *, transcript_fallback=False):
                 if recovery:
                     row.progress[row.questions[row.cursor]['id']]['delivery_recovered'] = True
                 row.cursor += 1
-    if not message and not row.paused and not row.end_kind and action in ('current', 'answer', 'skip'):
+    if not message and not row.paused and not row.end_kind and action in ('current', 'start', 'answer', 'skip'):
         if row.cursor < len(row.questions):
             progress = row.progress[row.questions[row.cursor]['id']]
             if recovered_prompt or progress['status'] == 'NOT_ASKED':

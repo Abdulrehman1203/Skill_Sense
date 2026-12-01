@@ -1,0 +1,2 @@
+-r requirements-web.txt
+sentence-transformers==4.1.0
