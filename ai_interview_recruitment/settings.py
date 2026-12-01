@@ -24,6 +24,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Retell voice interview integration. Secrets stay in the environment/.env;
 # application code accesses them only through integrations/retell_client.py.
 RETELL_API_KEY = os.getenv("RETELL_API_KEY", "")
+RETELL_WEBHOOK_SECRET = os.getenv("RETELL_WEBHOOK_SECRET", "")
 RETELL_AGENT_ID = os.getenv("RETELL_AGENT_ID", "")
 # Enable after deploying the authenticated callback and guarded agent.
 RETELL_CONVERSATION_GUARD_ENABLED = os.getenv('RETELL_CONVERSATION_GUARD_ENABLED', 'False').lower() == 'true'

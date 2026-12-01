@@ -1,0 +1,147 @@
+name: skillsense-azure
+
+x-runtime-file: &runtime-file
+  path: ${SKILLSENSE_CONFIG_DIR:?Set SKILLSENSE_CONFIG_DIR}/runtime.env
+  format: raw
+
+x-app-env: &azure-environment
+  DJANGO_SETTINGS_MODULE: ai_interview_recruitment.production_settings
+  DJANGO_DEBUG: 'False'
+  INTERVIEW_ANALYSIS_DEPLOY_HOSTS: ${PUBLIC_HOST:?Set PUBLIC_HOST}
+  INTERVIEW_ANALYSIS_DEPLOY_ORIGINS: https://${PUBLIC_HOST:?Set PUBLIC_HOST}
+  CLERK_AUTHORIZED_PARTIES: https://${PUBLIC_HOST:?Set PUBLIC_HOST}
+  DB_HOST: postgres
+  DB_NAME: skillsense
+  DB_USER: skillsense
+  DB_PORT: '5432'
+  DB_SSLROOTCERT: /run/skillsense-ca/ca.crt
+  SSL_CERT_FILE: /run/skillsense-ca/ca-bundle.crt
+  INTERVIEW_ANALYSIS_MODEL_DIRECTORY: /models
+  HF_HOME: /app/model-cache
+  PRIVATE_STORAGE_BACKEND: filesystem
+  PRIVATE_MEDIA_ROOT: /app/media
+  RECRUITER_EMAIL_WORKSPACE_URL: https://${PUBLIC_HOST:?Set PUBLIC_HOST}/#/recruiter/command-deck
+  CANDIDATE_EMAIL_WORKSPACE_URL: https://${PUBLIC_HOST:?Set PUBLIC_HOST}/#/candidate/home
+
+x-app: &azure-app
+  volumes:
+    - ${SKILLSENSE_CONFIG_DIR:?Set SKILLSENSE_CONFIG_DIR}/ca-public:/run/skillsense-ca:ro
+
+x-redis-tls: &redis-tls
+  command: [redis-server, /run/skillsense/redis.conf]
+  healthcheck:
+    test:
+      - CMD-SHELL
+      - 'REDISCLI_AUTH=$$(cat /run/skillsense/password) redis-cli --tls --cacert /run/skillsense/ca.crt ping | grep -qx PONG'
+
+services:
+  postgres:
+    env_file: !override
+      - path: ${SKILLSENSE_CONFIG_DIR:?Set SKILLSENSE_CONFIG_DIR}/postgres.env
+        format: raw
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/run/skillsense/server.crt
+      - -c
+      - ssl_key_file=/run/skillsense/server.key
+      - -c
+      - hba_file=/run/skillsense/pg_hba.conf
+    volumes:
+      - ${SKILLSENSE_CONFIG_DIR:?Set SKILLSENSE_CONFIG_DIR}/postgres:/run/skillsense:ro
+
+  redis-broker:
+    <<: *redis-tls
+    volumes:
+      - ${SKILLSENSE_CONFIG_DIR:?Set SKILLSENSE_CONFIG_DIR}/redis-broker:/run/skillsense:ro
+  redis-results:
+    <<: *redis-tls
+    volumes:
+      - ${SKILLSENSE_CONFIG_DIR:?Set SKILLSENSE_CONFIG_DIR}/redis-results:/run/skillsense:ro
+  redis-cache:
+    <<: *redis-tls
+    volumes:
+      - ${SKILLSENSE_CONFIG_DIR:?Set SKILLSENSE_CONFIG_DIR}/redis-cache:/run/skillsense:ro
+  redis-channels:
+    <<: *redis-tls
+    volumes:
+      - ${SKILLSENSE_CONFIG_DIR:?Set SKILLSENSE_CONFIG_DIR}/redis-channels:/run/skillsense:ro
+  redis-guard:
+    <<: *redis-tls
+    volumes:
+      - ${SKILLSENSE_CONFIG_DIR:?Set SKILLSENSE_CONFIG_DIR}/redis-guard:/run/skillsense:ro
+  redis-payload:
+    <<: *redis-tls
+    volumes:
+      - ${SKILLSENSE_CONFIG_DIR:?Set SKILLSENSE_CONFIG_DIR}/redis-payload:/run/skillsense:ro
+
+  initialize:
+    <<: *azure-app
+    env_file: !override [*runtime-file]
+    environment: !override
+      <<: *azure-environment
+  web:
+    <<: *azure-app
+    env_file: !override [*runtime-file]
+    environment: !override
+      <<: *azure-environment
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/api/health/ready/', headers={'Host': os.environ['INTERVIEW_ANALYSIS_DEPLOY_HOSTS'], 'X-Forwarded-Proto': 'https'}), timeout=10)"
+  general-worker:
+    <<: *azure-app
+    env_file: !override [*runtime-file]
+    environment: !override
+      <<: *azure-environment
+  vision-worker:
+    <<: *azure-app
+    env_file: !override [*runtime-file]
+    environment: !override
+      <<: *azure-environment
+      INTERVIEW_ANALYSIS_VISION_ENABLED: 'True'
+  replay-worker:
+    <<: *azure-app
+    env_file: !override [*runtime-file]
+    environment: !override
+      <<: *azure-environment
+      REPLAY_SCRATCH_DIRECTORY: /tmp/replay
+  beat:
+    <<: *azure-app
+    env_file: !override [*runtime-file]
+    environment: !override
+      <<: *azure-environment
+  nginx:
+    ports: !reset []
+    volumes:
+      - ./deploy/azure/nginx-https.conf:/etc/nginx/skillsense-https.d/azure.conf:ro
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST}
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O /dev/null --header="Host: $$PUBLIC_HOST" http://127.0.0.1:8080/api/health/live/']
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      nginx: {condition: service_healthy}
+    ports: ['80:80', '443:443']
+    networks: [edge]
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST}
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+    volumes:
+      - ./deploy/azure/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${SKILLSENSE_WEB_ROOT:?Set SKILLSENSE_WEB_ROOT}:/srv:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data: {}
+  caddy-config: {}

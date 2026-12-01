@@ -62,16 +62,18 @@ class ClerkJWTAuthentication(BaseAuthentication):
             raw_token = auth_header[1].decode("ascii")
         except UnicodeDecodeError:
             raise AuthenticationFailed("Invalid bearer header.") from None
-        return self.authenticate_credentials(raw_token)
+        return self.authenticate_credentials(raw_token, request_origin=request.headers.get("Origin"))
 
     @sensitive_variables('raw_token', 'payload')
-    def authenticate_credentials(self, raw_token: str) -> tuple[User, dict[str, Any]]:
+    def authenticate_credentials(
+        self, raw_token: str, *, request_origin: str | None = None
+    ) -> tuple[User, dict[str, Any]]:
         jwks_data = self._get_jwks()
         if not jwks_data:
             logger.error("Clerk JWKS could not be retrieved from cache or remote URL.")
             raise AuthenticationFailed("Authentication unavailable (JWKS fetch failed).")
 
-        payload = self._verify_token(raw_token, jwks_data)
+        payload = self._verify_token(raw_token, jwks_data, request_origin=request_origin)
         clerk_id = payload.get("sub")
 
         if not clerk_id:
@@ -200,7 +202,9 @@ class ClerkJWTAuthentication(BaseAuthentication):
             return False
 
     @sensitive_variables('token', 'payload')
-    def _verify_token(self, token: str, jwks_data: dict[str, Any]) -> dict[str, Any]:
+    def _verify_token(
+        self, token: str, jwks_data: dict[str, Any], *, request_origin: str | None = None
+    ) -> dict[str, Any]:
         """
         Verify the JWT RS256 signature and expiration against the provided JWKS data.
         """
@@ -249,7 +253,16 @@ class ClerkJWTAuthentication(BaseAuthentication):
             if payload.get("iss") != settings.CLERK_ISSUER:
                 raise AuthenticationFailed("Invalid issuer.")
             parties = getattr(settings, "CLERK_AUTHORIZED_PARTIES", [])
-            if parties and payload.get("azp") not in parties:
+            # Clerk omits azp when the native client creates a session without a browser Origin.
+            session_id = payload.get("sid")
+            originless_session = (
+                "azp" not in payload
+                and request_origin is None
+                and isinstance(session_id, str)
+                and session_id.startswith("sess_")
+                and len(session_id) > len("sess_")
+            )
+            if parties and payload.get("azp") not in parties and not originless_session:
                 raise AuthenticationFailed("Invalid authorized party.")
             if payload.get("sts") == "pending":
                 raise AuthenticationFailed("Session is pending.")

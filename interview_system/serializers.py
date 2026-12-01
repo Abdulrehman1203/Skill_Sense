@@ -549,6 +549,11 @@ class JobCreateUpdateSerializer(serializers.ModelSerializer):
     def update(self, instance: Job, validated_data: dict[str, Any]) -> Job:
         from .screening import POLICY_FIELDS
         instance = Job.objects.select_for_update().get(pk=instance.pk)
+        mix = validated_data.get("screening_criteria", {}).get("question_mix")
+        if instance.status == Job.Status.ACTIVE and mix is not None and not any(mix.values()):
+            raise serializers.ValidationError(
+                {"screening_criteria": "Active jobs must have at least one interview question."}
+            )
         if any(name in validated_data and validated_data[name] != getattr(instance, name) for name in POLICY_FIELDS):
             instance.screening_policy_version += 1
         skills = validated_data.get("skills_required", None)

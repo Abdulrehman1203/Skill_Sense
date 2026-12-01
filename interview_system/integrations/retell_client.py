@@ -306,7 +306,7 @@ def verify_webhook_signature(body: bytes, signature: str) -> bool:
     if abs(int(time.time() * 1000) - stamp) > 300_000:
         return False
     try:
-        key = _configuration('RETELL_API_KEY')
+        key = getattr(settings, 'RETELL_WEBHOOK_SECRET', '').strip() or _configuration('RETELL_API_KEY')
     except RetellUnavailableError:
         return False
     expected = hmac.new(key.encode(), body + str(stamp).encode(), hashlib.sha256).hexdigest()

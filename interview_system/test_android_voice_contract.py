@@ -135,6 +135,40 @@ class AcknowledgedPromptRecoveryTests(TestCase):
         ]
         return request
 
+    def test_opening_requires_readiness_and_asks_the_approved_question_once(self):
+        turns = [{'role': 'agent', 'content': 'Tell me when you are ready to start.'},
+                 {'role': 'user', 'content': 'I need more time.'}]
+        self.assertEqual(control(self.request('start', self.question, turns=turns))['speech_action'], 'WAIT')
+        turns.append({'role': 'user', 'content': "Yes, I'm ready to start."})
+        payload = self.request('start', self.question, turns=turns)
+        result = control(payload)
+        self.assertEqual(result['speak_text'], f'Question 1. {self.question.text}')
+        self.assertEqual(control(payload)['speech_action'], 'WAIT')
+        self.guard.refresh_from_db()
+        self.assertEqual(self.guard.cursor, 0)
+        self.assertEqual(self.guard.progress[str(self.question.pk)]['status'], 'AWAITING_ANSWER')
+
+    def test_readiness_sent_to_answer_tool_recovers_unspoken_opening(self):
+        from .conversation_protocol import ANSWER_TOOL
+
+        payload = {'name': ANSWER_TOOL, 'args': {'question_id': str(self.question.pk)},
+                   'call': {'call_id': 'call_test', 'transcript_object': [
+                       {'role': 'agent', 'content': 'Tell me when you are ready to start.'},
+                       {'role': 'user', 'content': "Let's begin."},
+                   ]}}
+        self.assertEqual(control(payload)['speech_action'], 'ASK_QUESTION')
+        self.guard.refresh_from_db()
+        self.assertEqual(self.guard.cursor, 0)
+
+    def test_recover_without_an_answer_submission_redirects_to_submit(self):
+        turns = [{'role': 'agent', 'content': self.question.text},
+                 {'role': 'user', 'content': 'I use bounded retries with backoff.'}]
+        result = control(self.request('recover', turns=turns))
+        self.assertEqual(result['speech_action'], 'WAIT')
+        self.assertIn('call submit_interview_answer', result['instruction'])
+        self.guard.refresh_from_db()
+        self.assertEqual(self.guard.cursor, 0)
+
     def test_committed_unspoken_question_replays_once_without_advancing(self):
         request = self.committed()
         result = control(request)

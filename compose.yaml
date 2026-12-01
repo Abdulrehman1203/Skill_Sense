@@ -1,0 +1,223 @@
+name: skillsense-local
+x-app: &app
+  image: skillsense-web:local
+  build: {context: ., target: web}
+  env_file: [./deploy/containers/stack.env]
+  environment: &environment
+    DJANGO_SETTINGS_MODULE: ai_interview_recruitment.container_settings
+    DB_HOST: postgres
+    DB_NAME: skillsense
+    DB_USER: skillsense
+    DB_PORT: '5432'
+    BROKER_REDIS_URL: redis://redis-broker:6379/0
+    CELERY_BROKER_URL: redis://redis-broker:6379/0
+    CELERY_BROKER_READ_URL: redis://redis-broker:6379/0
+    CELERY_BROKER_WRITE_URL: redis://redis-broker:6379/0
+    RESULT_REDIS_URL: redis://redis-results:6379/0
+    CELERY_RESULT_BACKEND: redis://redis-results:6379/0
+    CACHE_REDIS_URL: redis://redis-cache:6379/0
+    CHANNEL_REDIS_URL: redis://redis-channels:6379/0
+    GUARD_REDIS_URL: redis://redis-guard:6379/0
+    PAYLOAD_REDIS_URL: redis://redis-payload:6379/0
+    INTERVIEW_ANALYSIS_MODEL_DIRECTORY: /models
+    HF_HOME: /app/model-cache
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 60s
+  networks: [backend, egress]
+  volumes:
+    - media:/app/media
+  logging: &bounded-logs
+    driver: json-file
+    options: {max-size: '10m', max-file: '3'}
+  security_opt: [no-new-privileges:true]
+
+x-redis: &redis
+  logging: *bounded-logs
+  image: redis:7.4-bookworm
+  user: redis
+  restart: unless-stopped
+  stop_grace_period: 30s
+  networks: [backend]
+  healthcheck:
+    test: [CMD, redis-cli, ping]
+    interval: 10s
+    timeout: 3s
+    retries: 5
+  security_opt: [no-new-privileges:true]
+
+x-dependencies: &dependencies
+  postgres: {condition: service_healthy}
+  redis-broker: {condition: service_healthy}
+  redis-results: {condition: service_healthy}
+  redis-cache: {condition: service_healthy}
+  redis-channels: {condition: service_healthy}
+  redis-guard: {condition: service_healthy}
+  redis-payload: {condition: service_healthy}
+
+services:
+  postgres:
+    logging: *bounded-logs
+    image: postgres:17-bookworm
+    env_file: [./deploy/containers/stack.env]
+    environment: {POSTGRES_DB: skillsense, POSTGRES_USER: skillsense}
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    networks: [backend]
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U skillsense -d skillsense']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  redis-broker:
+    <<: *redis
+    command: [redis-server, --bind, 0.0.0.0, --protected-mode, 'no', --maxmemory, 256mb, --maxmemory-policy, noeviction, --appendonly, 'yes', --appendfsync, everysec, --save, '']
+    volumes: [broker-data:/data]
+  redis-results:
+    <<: *redis
+    command: [redis-server, --bind, 0.0.0.0, --protected-mode, 'no', --maxmemory, 128mb, --maxmemory-policy, allkeys-lru, --appendonly, 'no', --save, '']
+    tmpfs: ['/data:uid=999,gid=999,mode=0700']
+  redis-cache:
+    <<: *redis
+    command: [redis-server, --bind, 0.0.0.0, --protected-mode, 'no', --maxmemory, 128mb, --maxmemory-policy, allkeys-lru, --appendonly, 'no', --save, '']
+    tmpfs: ['/data:uid=999,gid=999,mode=0700']
+  redis-channels:
+    <<: *redis
+    command: [redis-server, --bind, 0.0.0.0, --protected-mode, 'no', --maxmemory, 128mb, --maxmemory-policy, noeviction, --appendonly, 'no', --save, '']
+    tmpfs: ['/data:uid=999,gid=999,mode=0700']
+  redis-guard:
+    <<: *redis
+    command: [redis-server, --bind, 0.0.0.0, --protected-mode, 'no', --maxmemory, 128mb, --maxmemory-policy, noeviction, --appendonly, 'no', --save, '']
+    tmpfs: ['/data:uid=999,gid=999,mode=0700']
+  redis-payload:
+    <<: *redis
+    command: [redis-server, --bind, 0.0.0.0, --protected-mode, 'no', --maxmemory, 256mb, --maxmemory-policy, noeviction, --appendonly, 'no', --save, '']
+    tmpfs: ['/data:uid=999,gid=999,mode=0700']
+
+  initialize:
+    <<: *app
+    restart: 'no'
+    depends_on: *dependencies
+    volumes: [static-data:/app/staticfiles, media:/app/media]
+    command: [sh, -ec, 'python manage.py migrate --noinput && python manage.py collectstatic --noinput']
+
+  web:
+    <<: *app
+    depends_on:
+      <<: *dependencies
+      initialize: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready/', timeout=10)"]
+      interval: 15s
+      timeout: 12s
+      start_period: 30s
+      retries: 5
+
+  general-worker:
+    <<: *app
+    image: skillsense-general:local
+    build: {context: ., target: general-worker}
+    stop_grace_period: 180s
+    volumes: [media:/app/media, model-cache:/app/model-cache]
+    depends_on:
+      <<: *dependencies
+      initialize: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD-SHELL, 'celery -A ai_interview_recruitment inspect ping -d general@$$HOSTNAME --timeout 5 | grep -q pong']
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+
+  vision-worker:
+    <<: *app
+    image: skillsense-vision:local
+    build: {context: ., target: vision-worker}
+    environment:
+      <<: *environment
+      INTERVIEW_ANALYSIS_VISION_ENABLED: 'True'
+    volumes:
+      - type: bind
+        source: ${VISION_MODEL_DIR:?Set VISION_MODEL_DIR in deploy/containers/stack.env}
+        target: /models
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      <<: *dependencies
+      initialize: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, 'import django; django.setup(); from interview_system.vision_inference import worker_ready; raise SystemExit(0 if worker_ready() else 1)']
+      interval: 10s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+
+  replay-worker:
+    <<: *app
+    profiles: [replay]
+    image: skillsense-replay:local
+    build: {context: ., target: replay-worker}
+    stop_grace_period: 15m
+    mem_limit: 3g
+    cpus: 2
+    tmpfs: ['/tmp/replay:uid=10001,gid=10001,mode=0700,size=1100m']
+    environment:
+      <<: *environment
+      REPLAY_SCRATCH_DIRECTORY: /tmp/replay
+    depends_on:
+      <<: *dependencies
+      initialize: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD-SHELL, 'celery -A ai_interview_recruitment inspect ping -d replay@$$HOSTNAME --timeout 5 | grep -q pong']
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 5
+
+  beat:
+    <<: *app
+    command: [celery, -A, ai_interview_recruitment, beat, --loglevel=WARNING, --schedule=/app/state/celerybeat, --pidfile=/app/state/beat.pid]
+    volumes: [beat-data:/app/state]
+    depends_on:
+      <<: *dependencies
+      initialize: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import os; from pathlib import Path; os.kill(int(Path('/app/state/beat.pid').read_text()), 0)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  nginx:
+    logging: *bounded-logs
+    image: nginxinc/nginx-unprivileged:1.28-alpine
+    user: '101:101'
+    command: [nginx, -g, 'daemon off;']
+    ports: ['127.0.0.1:8080:8080']
+    volumes:
+      - ./deploy/containers/nginx.conf:/etc/nginx/nginx.conf:ro
+      - static-data:/static:ro
+    networks: [backend, edge]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      web: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/api/health/']
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    security_opt: [no-new-privileges:true]
+
+networks:
+  backend: {internal: true}
+  egress: {}
+  edge: {}
+volumes:
+  postgres-data: {}
+  broker-data: {}
+  static-data: {}
+  media: {}
+  beat-data: {}
+  model-cache: {}

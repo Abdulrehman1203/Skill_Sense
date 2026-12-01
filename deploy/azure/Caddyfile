@@ -1,0 +1,26 @@
+{
+    log {
+        format filter {
+            wrap json
+            fields {
+                request>uri delete
+            }
+        }
+    }
+}
+
+{$PUBLIC_HOST} {
+    @backend path /api /api/* /ws/* /static/* /.well-known/assetlinks.json /oauth/android/*
+    handle @backend {
+        reverse_proxy nginx:8080
+    }
+    @private path /media /media/* /private-media-disabled/*
+    handle @private {
+        respond 404
+    }
+    handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+}
